@@ -8,7 +8,7 @@ namespace App\BxConsole\Annotations;
 class Agent {
 
     /** @var integer */
-    public int $period;
+    public int $period = 0;
 
     /**
      * Times of day in HH:MM format

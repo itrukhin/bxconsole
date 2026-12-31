@@ -8,7 +8,6 @@ use Symfony\Component\Console\Helper\TableSeparator;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
-use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use App\BxConsole\Annotations\Agent;
 
@@ -68,33 +67,40 @@ class Cron extends BxCommand {
             return 0;
         }
 
-        if($sleepInterval = EnvHelper::checkSleepInterval()) {
-            $msg = sprintf("Sleep in interval %s", $sleepInterval);
-            $output->writeln($msg);
-            if($this->logger) {
-                $this->logger->warning($msg);
+        try {
+            if($sleepInterval = EnvHelper::checkSleepInterval()) {
+                $msg = sprintf("Sleep in interval %s", $sleepInterval);
+                $output->writeln($msg);
+                if($this->logger) {
+                    $this->logger->warning($msg);
+                }
+                return 0;
             }
-            return 0;
+
+            $clean = $input->getOption('clean');
+            if($clean) {
+                $app = $this->getApplication();
+                if(!$app->has($clean)) {
+                    $output->writeln(sprintf('<error>Command "%s" not found.</error>', $clean));
+                    return 1;
+                }
+                $command = $app->find($clean);
+                $this->cleanJob($command->getName());
+                $output->writeln($command->getName() . " will be executed now");
+                return 0;
+            }
+
+            $cleanAll = $input->getOption('all');
+            if($cleanAll) {
+                $this->cleanJob();
+                $output->writeln("All commands will be executed now");
+                return 0;
+            }
+
+            $this->executeJobs($output);
+        } finally {
+            $this->release();
         }
-
-        $clean = $input->getOption('clean');
-        if($clean) {
-            $command = $this->getApplication()->find($clean);
-            $this->cleanJob($command->getName());
-            $output->writeln($command->getName() . " will be executed now");
-            return 0;
-        }
-
-        $cleanAll = $input->getOption('all');
-        if($cleanAll) {
-            $this->cleanJob();
-            $output->writeln("All commands will be executed now");
-            return 0;
-        }
-
-        $this->executeJobs($output);
-
-        $this->release();
 
         return 0;
     }
@@ -106,13 +112,14 @@ class Cron extends BxCommand {
 
         $isSwitchOff = EnvHelper::getSwitch('BX_CRONTAB_RUN', EnvHelper::SWITCH_STATE_OFF);
 
-        $jobs = $this->getCronJobs();
+        // Read-only mode: do not persist crontab changes when showing status
+        $jobs = $this->getCronJobs(false);
         $this->sortCronTab($jobs, $sort);
         $lastExec = 0;
         $hasError = false;
 
         foreach($jobs as $cmd => $job) {
-            $execTime = $job['last_exec'];
+            $execTime = $job['last_exec'] ?? 0;
             if($execTime > $lastExec) $lastExec = $execTime;
             if(!empty($job['error'])) {
                 $hasError = true;
@@ -147,12 +154,12 @@ class Cron extends BxCommand {
             if($cnt > 1) $table->addRow(new TableSeparator());
             $row = [
                 $cmd,
-                $job['period'],
-                ($job['last_exec'] ? date("d.m.Y H:i:s", $job['last_exec']) : 'NONE'),
-                $job['status'],
+                $job['period'] ?? '',
+                !empty($job['last_exec']) ? date("d.m.Y H:i:s", $job['last_exec']) : 'NONE',
+                $job['status'] ?? '',
             ];
             if($hasError) {
-                $row[] = $job['error'];
+                $row[] = $job['error'] ?? '';
             }
             $table->addRow($row);
             $cnt++;
@@ -161,7 +168,7 @@ class Cron extends BxCommand {
         $table->render();
     }
 
-    protected function cleanJob($command = false) {
+    protected function cleanJob($command = false): bool {
 
         $crontab = [];
 
@@ -173,7 +180,7 @@ class Cron extends BxCommand {
             unset($crontab[$command]);
         }
 
-        $this->setCronTab($crontab);
+        return (bool) $this->setCronTab($crontab);
     }
 
     protected function executeJobs(OutputInterface $output) {
@@ -193,11 +200,12 @@ class Cron extends BxCommand {
                     $job['start_time'] = time();
                     $this->updateJob($cmd, $job);
 
-                    $command = $this->getApplication()->find($cmd);
                     $cmdInput = new ArrayInput(['command' => $cmd]);
                     $timeStart = microtime(true);
                     $execTime = 0;
                     try {
+
+                        $command = $this->getApplication()->find($cmd);
 
                         $returnCode = $command->run($cmdInput, $output);
                         $execTime = microtime(true) - $timeStart;
@@ -205,6 +213,7 @@ class Cron extends BxCommand {
                         if(!$returnCode) {
 
                             $job['status'] = self::EXEC_STATUS_SUCCESS;
+                            unset($job['error'], $job['error_code']);
 
                             $msg = sprintf("%s: SUCCESS [%.2f s]", $cmd, $execTime);
                             if($this->logger) {
@@ -224,11 +233,10 @@ class Cron extends BxCommand {
                             $output->writeln(PHP_EOL . $msg);
                         }
 
-                    } catch (\Exception $e) {
+                    } catch (\Throwable $e) {
 
                         $job['status'] = self::EXEC_STATUS_ERROR;
                         $job['error'] = $e->getMessage();
-
 
                         if($this->logger) {
                             $this->logger->error($e, ['command' => $cmd]);
@@ -263,21 +271,21 @@ class Cron extends BxCommand {
     {
         $actual = false;
 
-        if($job['status'] == self::EXEC_STATUS_WORK) {
-            if($job['start_time'] && $job['start_time'] < (time() - self::RESTART_TIME)) {
+        if(($job['status'] ?? '') == self::EXEC_STATUS_WORK) {
+            if(!empty($job['start_time']) && $job['start_time'] < (time() - self::RESTART_TIME)) {
                 $actual = true;
             }
         }
 
-        $period = intval($job['period']);
+        $period = intval($job['period'] ?? 0);
+        $lastExec = (int) ($job['last_exec'] ?? 0);
 
         if($period > 0) {
-            if(time() - $job['last_exec'] >= $period) {
+            if(time() - $lastExec >= $period) {
                 $actual = true;
             }
-        } else if(!empty($job['times'])) {
-            //TODO:
         }
+        // TODO: scheduling by the $job['times'] array (specific times of day) is not implemented yet
 
         if($actual && !empty($job['interval'])) {
             $times = explode('-', $job['interval']);
@@ -298,7 +306,7 @@ class Cron extends BxCommand {
         return $actual;
     }
 
-    public function getCronJobs(): array
+    public function getCronJobs(bool $persist = true): array
     {
         $crontab = $this->getCronTab();
         if($crontab === false) {
@@ -340,7 +348,9 @@ class Cron extends BxCommand {
             }
         }
 
-        $this->setCronTab($agents);
+        if($persist) {
+            $this->setCronTab($agents);
+        }
 
         return $agents;
     }
@@ -370,6 +380,9 @@ class Cron extends BxCommand {
         $filename = EnvHelper::getCrontabFile();
 
         $fh = fopen($filename, 'c');
+        if($fh === false) {
+            throw new \Exception('Unable to open BX_CRONTAB : ' . $filename);
+        }
         if (flock($fh, LOCK_EX)) {
             ftruncate($fh, 0);
             if(!fwrite($fh, json_encode($agents, JSON_PRETTY_PRINT))) {
@@ -390,6 +403,11 @@ class Cron extends BxCommand {
     protected function getCronTab() {
 
         $filename = EnvHelper::getCrontabFile();
+
+        if(!is_file($filename)) {
+            // The file does not exist yet - an empty crontab will be seeded on the first run
+            return [];
+        }
 
         $fh = fopen($filename, 'r');
         if(!$fh) {
@@ -421,7 +439,7 @@ class Cron extends BxCommand {
         if($sort == self::SORT_TIME) {
             $sorting = [];
             foreach($crontab as $cmd => $data) {
-                $sorting[$cmd] = $data['last_exec'];
+                $sorting[$cmd] = $data['last_exec'] ?? 0;
             }
             arsort($sorting, SORT_NUMERIC);
             $sorted = [];

@@ -73,7 +73,7 @@ class Loader {
             \Bitrix\Main\Loader::includeModule($module['ID']);
             $config = include $_SERVER['DOCUMENT_ROOT'] . $cliFile;
 
-            if (is_array($config['commands']) && count($config['commands']) > 0) {
+            if (is_array($config) && !empty($config['commands']) && is_array($config['commands'])) {
                 $commands = array_merge($commands, $config['commands']);
             }
         }

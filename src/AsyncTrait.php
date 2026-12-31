@@ -14,10 +14,10 @@ trait AsyncTrait {
         if(empty($logFile)) {
             $logFile = '/dev/null';
         } else {
-            $logFile = $_ENV['APP_CMD_LOG_PATH'] . $logFile;
+            $logFile = ($_ENV['APP_CMD_LOG_PATH'] ?? '') . $logFile;
         }
 
-        $cmd = sprintf("nohup %s %s > %s 2>&1 &", $binPath, $command->getName(), $logFile);
+        $cmd = sprintf("nohup %s %s > %s 2>&1 &", escapeshellarg($binPath), escapeshellarg($command->getName()), escapeshellarg($logFile));
 
         exec($cmd);
     }

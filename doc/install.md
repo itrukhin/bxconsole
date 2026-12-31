@@ -1,8 +1,13 @@
 # Установка
 ```bash
+composer require itrukhin/bxconsole:^1.2
+```
+Или последняя версия из ветки master:
+```bash
 composer require itrukhin/bxconsole:dev-master
 ```
-Предполагается, что у вас Битрикс уже умеет работать с автозагрузкой composer
+Предполагается, что у вас Битрикс уже умеет работать с автозагрузкой composer.
+Требуется PHP 8.1+.
 
 # Настройка
 BxConsole использует [symfony/dotenv](https://github.com/symfony/dotenv) и ищет файл `.env` в папке,

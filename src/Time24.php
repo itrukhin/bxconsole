@@ -135,30 +135,16 @@ class Time24 {
         $maxTime = new self($maxStrTime);
         $checkTime = new self($checkStrTime);
 
-        if($minTime->getHours() == $checkTime->getHours()) {
-            if($minTime->getMinutes() == $checkTime->getMinutes()) {
-                if($minTime->getSeconds() > $checkTime->getSeconds()) {
-                    return false;
-                }
-            } else if($minTime->getMinutes() > $checkTime->getMinutes()) {
-                return false;
-            }
-        } else if($minTime->getHours() > $checkTime->getHours()) {
-            return false;
+        $minSeconds = $minTime->getHours() * 3600 + $minTime->getMinutes() * 60 + $minTime->getSeconds();
+        $maxSeconds = $maxTime->getHours() * 3600 + $maxTime->getMinutes() * 60 + $maxTime->getSeconds();
+        $checkSeconds = $checkTime->getHours() * 3600 + $checkTime->getMinutes() * 60 + $checkTime->getSeconds();
+
+        if($minSeconds <= $maxSeconds) {
+            // Normal interval, e.g. 03:00-06:00
+            return ($checkSeconds >= $minSeconds && $checkSeconds <= $maxSeconds);
         }
 
-        if($maxTime->getHours() == $checkTime->getHours()) {
-            if($maxTime->getMinutes() == $checkTime->getMinutes()) {
-                if($minTime->getSeconds() < $checkTime->getSeconds()) {
-                    return false;
-                }
-            } else if($maxTime->getMinutes() < $checkTime->getMinutes()) {
-                return false;
-            }
-        } else if($maxTime->getHours() < $checkTime->getHours()) {
-            return false;
-        }
-
-        return true;
+        // Interval through the midnight, e.g. 22:00-02:00
+        return ($checkSeconds >= $minSeconds || $checkSeconds <= $maxSeconds);
     }
 }

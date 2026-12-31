@@ -1,8 +1,6 @@
 <?php
 namespace App\BxConsole;
 
-use Bitrix\Main\Loader;
-use Bitrix\Main\ModuleManager;
 use Composer\Autoload\ClassLoader;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -10,7 +8,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 
 class Application extends \Symfony\Component\Console\Application {
 
-    const VERSION = '1.0.0';
+    const VERSION = '1.2.0';
 
     private $isBitrixLoaded;
     
@@ -47,7 +45,9 @@ class Application extends \Symfony\Component\Console\Application {
                             if($obj instanceof Command) {
                                 $this->add($obj);
                             }
-                        } catch (\Exception $e) { }
+                        } catch (\Throwable $e) {
+                            // Skip classes that can not be instantiated without constructor arguments
+                        }
                     }
                 }
             }
@@ -56,7 +56,8 @@ class Application extends \Symfony\Component\Console\Application {
         $this->add(new Cron());
     }
 
-    public function doRun(InputInterface $input, OutputInterface $output) {
+    public function doRun(InputInterface $input, OutputInterface $output): int
+    {
 
         $exitCode = parent::doRun($input, $output);
 

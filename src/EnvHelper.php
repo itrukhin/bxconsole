@@ -38,7 +38,12 @@ class EnvHelper {
      */
     public static function getBinPath() {
 
-        return pathinfo($_ENV['APP_COMPOSER'], PATHINFO_DIRNAME) . self::BIN_FILE;
+        $composerFile = $_ENV['APP_COMPOSER'] ?? '';
+        if(!$composerFile || !is_file($composerFile)) {
+            $composerFile = (string) realpath(__DIR__ . '/../../../../composer.json');
+        }
+
+        return pathinfo($composerFile, PATHINFO_DIRNAME) . self::BIN_FILE;
     }
 
     /**
@@ -46,7 +51,7 @@ class EnvHelper {
      */
     public static function getPsr4CliNamespace() {
 
-        return $_ENV['APP_CLI_NAMESPACE'] ?: 'App\Cli';
+        return ($_ENV['APP_CLI_NAMESPACE'] ?? '') ?: 'App\Cli';
     }
 
     /**

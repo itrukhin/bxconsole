@@ -18,7 +18,7 @@ use Symfony\Component\Console\Output\OutputInterface;
  */
 class Merchant extends BxCommand {
 
-    protected function execute(InputInterface $input, OutputInterface $output)
+    protected function execute(InputInterface $input, OutputInterface $output): int
     {
         /*
          * Если используете https://github.com/itrukhin/bxmonolog
@@ -26,5 +26,7 @@ class Merchant extends BxCommand {
         $this->setLogger(new \App\Log('export/google'));
 
         //TODO: build and write merchant XML
+
+        return 0;
     }
 }
